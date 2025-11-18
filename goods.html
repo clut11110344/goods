@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>品項序號登錄工具</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
+        }
+        .feedback-message {
+            transition: opacity 0.5s ease-in-out;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800">
+
+    <div class="container mx-auto max-w-4xl p-4 sm:p-6 lg:p-8">
+        <header class="text-center mb-8">
+            <h1 class="text-3xl sm:text-4xl font-bold text-gray-900">品項序號登錄工具</h1>
+            <p class="mt-2 text-md sm:text-lg text-gray-600">從直式報價單貼上資料，自動生成序號填寫欄位。</p>
+        </header>
+
+        <main class="bg-white p-6 rounded-xl shadow-lg">
+            <!-- Step 1: Input Area -->
+            <div class="mb-6">
+                <label for="input-text" class="block text-lg font-semibold mb-2 text-gray-700">1. 貼上您的直式資料</label>
+                <p class="text-sm text-gray-500 mb-3">支援多種格式：含表頭、項目與數量交錯、或以 Tab/多個空格分隔。</p>
+                <textarea id="input-text" rows="12" class="w-full p-3 border border-gray-300 rounded-lg shadow-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition" placeholder="例如：
+C9300X 24port 25G Fiber	2
+DNA Essentials 3 Year License	2
+..."></textarea>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="flex flex-wrap gap-3 items-center justify-center mb-8">
+                <button id="convert-btn" class="flex-grow sm:flex-grow-0 bg-blue-600 text-white font-bold py-3 px-6 rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-4 focus:ring-blue-300 transition-transform transform hover:scale-105">
+                    轉換 ➜ 產生欄位
+                </button>
+                <button id="paste-sample-btn" class="flex-grow sm:flex-grow-0 bg-gray-200 text-gray-700 py-3 px-5 rounded-lg hover:bg-gray-300 focus:outline-none focus:ring-4 focus:ring-gray-200 transition">
+                    貼上範例
+                </button>
+                 <button id="clear-btn" class="flex-grow sm:flex-grow-0 bg-red-500 text-white py-3 px-5 rounded-lg hover:bg-red-600 focus:outline-none focus:ring-4 focus:ring-red-300 transition">
+                    全部清除
+                </button>
+            </div>
+            
+            <!-- Step 2: Output Area -->
+            <div>
+                <div class="flex justify-between items-center mb-4">
+                    <div>
+                        <h2 class="text-lg font-semibold text-gray-700">2. 填寫或貼上產品序號</h2>
+                        <p class="text-sm text-gray-500">可逐一填寫，或點擊任一欄位後用條碼槍連續掃描 (或貼上多筆序號)。</p>
+                    </div>
+                    <button id="copy-result-btn" class="bg-green-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-green-700 focus:outline-none focus:ring-4 focus:ring-green-300 transition disabled:bg-gray-300 disabled:cursor-not-allowed" disabled>
+                        複製全部結果
+                    </button>
+                </div>
+                <div id="output-area" class="space-y-6">
+                    <!-- Generated fields will appear here -->
+                    <div id="placeholder" class="text-center py-12 border-2 border-dashed border-gray-300 rounded-lg">
+                        <p class="text-gray-500">此處將會顯示序號填寫欄位</p>
+                    </div>
+                </div>
+                <div id="feedback-message" class="feedback-message text-center mt-4 font-semibold text-green-600 opacity-0"></div>
+            </div>
+        </main>
+
+        <footer class="text-center mt-8 text-sm text-gray-500">
+            <p>由 Gemini Pro 製作的網頁版工具。</p>
+        </footer>
+    </div>
+
+    <script>
+        const inputText = document.getElementById('input-text');
+        const convertBtn = document.getElementById('convert-btn');
+        const pasteSampleBtn = document.getElementById('paste-sample-btn');
+        const clearBtn = document.getElementById('clear-btn');
+        const outputArea = document.getElementById('output-area');
+        const copyResultBtn = document.getElementById('copy-result-btn');
+        const placeholder = document.getElementById('placeholder');
+        const feedbackMessage = document.getElementById('feedback-message');
+
+        /**
+         * 核心解析邏輯，從多種格式中提取 (項目, 數量) 的配對。
+         * @param {string} text - The raw input text.
+         * @returns {Array<Object>} An array of objects like { item: string, quantity: string }.
+         */
+        function parseInput(text) {
+            const txt = text.replace(/\r\n|\r/g, '\n').trim();
+            if (!txt) return [];
+
+            let lines = txt.split('\n').map(ln => ln.trim()).filter(ln => ln);
+
+            if (lines.length > 0 && /^(內容|數量|content|quantity)/i.test(lines[0])) {
+                lines.shift();
+            }
+
+            if (lines.length === 1) {
+                const singleLine = lines[0];
+                let tokens = singleLine.split('\t').map(t => t.trim()).filter(t => t);
+                if (tokens.length > 1 && tokens.length % 2 === 0) {
+                    return Array.from({ length: tokens.length / 2 }, (_, i) => ({ item: tokens[i * 2], quantity: tokens[i * 2 + 1] }));
+                }
+                tokens = singleLine.split(/\s{2,}/).map(t => t.trim()).filter(t => t);
+                if (tokens.length > 1 && tokens.length % 2 === 0) {
+                    return Array.from({ length: tokens.length / 2 }, (_, i) => ({ item: tokens[i * 2], quantity: tokens[i * 2 + 1] }));
+                }
+            }
+            
+            const pairs = [];
+            const tabCount = lines.filter(ln => ln.includes('\t')).length;
+            const spacedCount = lines.filter(ln => /\s{2,}/.test(ln)).length;
+
+            if (tabCount >= lines.length / 2 || spacedCount >= lines.length / 2) {
+                lines.forEach(ln => {
+                    const parts = ln.split(/\t+|\s{2,}/, 2).map(p => p.trim()).filter(p => p);
+                    if (parts.length >= 2) {
+                        pairs.push({ item: parts[0], quantity: parts[1] });
+                    } else if (parts.length === 1) {
+                        pairs.push({ item: parts[0], quantity: '' });
+                    }
+                });
+                return pairs;
+            }
+
+            if (lines.length > 1 && lines.length % 2 === 0) {
+                const likelyPairs = Array.from({ length: lines.length / 2 }, (_, i) => ({ item: lines[i * 2], quantity: lines[i * 2 + 1] }));
+                const numericQuantities = likelyPairs.filter(({ quantity }) => /\d/.test(quantity)).length;
+                if (numericQuantities >= likelyPairs.length / 2) {
+                    return likelyPairs;
+                }
+            }
+
+            lines.forEach(ln => {
+                const parts = ln.split(/\t+|\s{2,}/, 2).map(p => p.trim()).filter(p => p);
+                 if (parts.length >= 2) {
+                    pairs.push({ item: parts[0], quantity: parts[1] });
+                } else if (parts.length === 1) {
+                    pairs.push({ item: ln, quantity: '' });
+                }
+            });
+            return pairs;
+        }
+        
+        /**
+         * 處理條碼槍掃描或多行貼上事件
+         * @param {ClipboardEvent} event
+         */
+        function handlePasteSerials(event) {
+            event.preventDefault();
+            const pastedText = (event.clipboardData || window.clipboardData).getData('text');
+            if (!pastedText) return;
+
+            const serials = pastedText.trim().split(/\r\n|\r|\n/).filter(s => s.trim() !== '');
+            if (serials.length === 0) return;
+
+            const allInputs = Array.from(document.querySelectorAll('.serial-input'));
+            const currentIndex = allInputs.indexOf(event.target);
+
+            if (currentIndex === -1) return;
+
+            serials.forEach((serial, i) => {
+                const targetIndex = currentIndex + i;
+                if (targetIndex < allInputs.length) {
+                    allInputs[targetIndex].value = serial.trim();
+                }
+            });
+
+            const nextFocusIndex = currentIndex + serials.length;
+            if (nextFocusIndex < allInputs.length) {
+                allInputs[nextFocusIndex].focus();
+            } else {
+                copyResultBtn.focus();
+            }
+        }
+
+        /**
+         * 處理序號輸入框中的鍵盤事件，用於條碼槍換行。
+         * @param {KeyboardEvent} event
+         */
+        function handleInputKeyDown(event) {
+            if (event.key === 'Enter' || event.keyCode === 13) {
+                event.preventDefault(); // 防止送出表單或產生不必要的換行
+
+                const allInputs = Array.from(document.querySelectorAll('.serial-input'));
+                const currentIndex = allInputs.indexOf(event.target);
+
+                if (currentIndex > -1 && currentIndex < allInputs.length - 1) {
+                    // 如果不是最後一個輸入框，則跳到下一個
+                    allInputs[currentIndex + 1].focus();
+                } else if (currentIndex === allInputs.length - 1) {
+                    // 如果是最後一個，則跳到 "複製全部結果" 按鈕
+                    copyResultBtn.focus();
+                }
+            }
+        }
+        
+        /**
+         * Fallback function to copy text to clipboard, compatible with restricted environments.
+         * @param {string} text The text to copy.
+         * @returns {boolean} True if the copy command was successful, false otherwise.
+         */
+        function copyTextToClipboard(text) {
+            const textArea = document.createElement("textarea");
+            // Make the textarea out of sight
+            textArea.style.position = 'fixed';
+            textArea.style.top = '-9999px';
+            textArea.style.left = '-9999px';
+            textArea.value = text;
+            document.body.appendChild(textArea);
+            textArea.focus();
+            textArea.select();
+            let successful = false;
+            try {
+                successful = document.execCommand('copy');
+            } catch (err) {
+                console.error('Fallback copy failed', err);
+            }
+            document.body.removeChild(textArea);
+            return successful;
+        }
+
+        /**
+         * 複製單一品項的所有序號
+         * @param {MouseEvent} event
+         */
+        function handleCopySerials(event) {
+            const button = event.target;
+            const itemGroup = button.closest('.item-group');
+            if (!itemGroup) return;
+
+            const serialInputs = itemGroup.querySelectorAll('.serial-input');
+            const serials = Array.from(serialInputs)
+                .map(input => input.value.trim())
+                .filter(s => s !== '');
+
+            if (serials.length === 0) {
+                showFeedback('此品項沒有可複製的序號。', true);
+                return;
+            }
+
+            const outputText = serials.join('\n');
+            
+            if (copyTextToClipboard(outputText)) {
+                showFeedback('已複製此品項的序號！');
+            } else {
+                showFeedback('複製失敗，您的瀏覽器可能不支援此操作。', true);
+            }
+        }
+
+        function handleConvert() {
+            const rawText = inputText.value;
+            const pairs = parseInput(rawText);
+
+            outputArea.innerHTML = ''; // 清空現有內容
+
+            if (pairs.length === 0) {
+                outputArea.appendChild(placeholder);
+                copyResultBtn.disabled = true;
+                return;
+            }
+
+            pairs.forEach(pair => {
+                const quantity = parseInt(pair.quantity, 10) || 0;
+                
+                const itemGroup = document.createElement('div');
+                itemGroup.className = 'item-group bg-gray-50 p-4 border rounded-lg';
+                itemGroup.dataset.itemName = pair.item;
+                
+                const headerContainer = document.createElement('div');
+                headerContainer.className = 'flex justify-between items-center mb-3';
+
+                const header = document.createElement('h3');
+                header.className = 'text-md font-semibold text-gray-800';
+                header.textContent = `${pair.item} (共 ${quantity} 組序號)`;
+                headerContainer.appendChild(header);
+
+                if (quantity > 0) {
+                    const copySerialsBtn = document.createElement('button');
+                    copySerialsBtn.textContent = '複製此項序號';
+                    copySerialsBtn.className = 'bg-teal-500 text-white text-sm font-semibold py-1 px-3 rounded-md hover:bg-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-300 transition';
+                    copySerialsBtn.addEventListener('click', handleCopySerials);
+                    headerContainer.appendChild(copySerialsBtn);
+                }
+
+                itemGroup.appendChild(headerContainer);
+
+                const inputsContainer = document.createElement('div');
+                // *** 修改：移除 sm:grid-cols-2，改為單欄式 ***
+                inputsContainer.className = 'grid grid-cols-1 gap-y-2';
+                
+                if (quantity > 0) {
+                    for (let i = 1; i <= quantity; i++) {
+                        const inputWrapper = document.createElement('div');
+                        inputWrapper.className = 'flex items-center';
+
+                        const label = document.createElement('label');
+                        label.className = 'w-14 text-sm text-gray-500 shrink-0';
+                        label.textContent = `序號 ${i}:`;
+                        
+                        const input = document.createElement('input');
+                        input.type = 'text';
+                        input.className = 'serial-input w-full p-2 border border-gray-300 rounded-md focus:ring-1 focus:ring-blue-500 focus:border-blue-500';
+                        input.placeholder = '請輸入...';
+                        input.addEventListener('paste', handlePasteSerials); // 處理貼上多筆
+                        input.addEventListener('keydown', handleInputKeyDown); // 處理條碼槍換行
+                        
+                        inputWrapper.appendChild(label);
+                        inputWrapper.appendChild(input);
+                        inputsContainer.appendChild(inputWrapper);
+                    }
+                } else {
+                    const noQtyMessage = document.createElement('p');
+                    noQtyMessage.className = 'text-sm text-gray-500 col-span-full';
+                    noQtyMessage.textContent = '未指定數量或數量為 0。';
+                    inputsContainer.appendChild(noQtyMessage);
+                }
+
+                itemGroup.appendChild(inputsContainer);
+                outputArea.appendChild(itemGroup);
+            });
+            
+            copyResultBtn.disabled = false;
+        }
+
+        function handleCopy() {
+            const itemGroups = document.querySelectorAll('.item-group');
+            let outputText = '';
+
+            itemGroups.forEach(group => {
+                const itemName = group.dataset.itemName;
+                const serialInputs = group.querySelectorAll('.serial-input');
+                const serials = Array.from(serialInputs).map(input => input.value.trim());
+                
+                outputText += `${itemName}\t${serials.join('\t')}\n`;
+            });
+
+            const outputTextToCopy = outputText.trim();
+            if (copyTextToClipboard(outputTextToCopy)) {
+                showFeedback('已成功複製全部結果！');
+            } else {
+                showFeedback('複製失敗，您的瀏覽器可能不支援此操作。', true);
+            }
+        }
+        
+        function showFeedback(message, isError = false) {
+            feedbackMessage.textContent = message;
+            feedbackMessage.className = `feedback-message text-center mt-4 font-semibold opacity-100 ${isError ? 'text-red-600' : 'text-green-600'}`;
+            setTimeout(() => {
+                feedbackMessage.style.opacity = '0';
+            }, 2000);
+        }
+
+        function handlePasteSample() {
+            inputText.value = `內容	數量
+C9300X 24port 25G Fiber, Adv	2
+DNA Essentials 3 Year License	2
+C9300X Catalyst 9300X 24x2	2
+715W AC Platinum Config 1 Se	4
+1M Type 3 Stacking Cable	2
+Catalyst Stack Power Cable 150 C	2
+Catalyst 9300 4 x 10G/100G Netwo	1
+Catalyst 9200 48-port 100G, only	1
+C9200 DNA-A 48-p	1
+1600W AC Config 4 Power Supply f	2
+Catalyst 1300 48-port GE, 4x1G S	1
+Catalyst C1300 4SFP	1
+25GBASE-SR SFP Module	4
+100GBASE-SR4-S QSFP Transceiver, MPO, 100m over	12
+`;
+        }
+        
+        function handleClear() {
+            inputText.value = '';
+            outputArea.innerHTML = '';
+            outputArea.appendChild(placeholder);
+            copyResultBtn.disabled = true;
+        }
+
+        convertBtn.addEventListener('click', handleConvert);
+        pasteSampleBtn.addEventListener('click', handlePasteSample);
+        clearBtn.addEventListener('click', handleClear);
+        copyResultBtn.addEventListener('click', handleCopy);
+
+    </script>
+</body>
+</html>
