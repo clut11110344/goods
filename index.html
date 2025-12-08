@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>品項序號登錄工具</title>
+    <title>品項序號登錄工具 (含一鍵去除S)</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -14,6 +14,11 @@
         }
         .feedback-message {
             transition: opacity 0.5s ease-in-out;
+        }
+        /* Checkbox custom style for better visibility */
+        .toggle-checkbox:checked {
+            background-color: #2563eb;
+            border-color: #2563eb;
         }
     </style>
 </head>
@@ -51,14 +56,30 @@ DNA Essentials 3 Year License	2
             
             <!-- Step 2: Output Area -->
             <div>
-                <div class="flex justify-between items-center mb-4">
+                <div class="flex flex-col xl:flex-row justify-between items-start xl:items-center mb-4 gap-4">
                     <div>
                         <h2 class="text-lg font-semibold text-gray-700">2. 填寫或貼上產品序號</h2>
-                        <p class="text-sm text-gray-500">可逐一填寫，或點擊任一欄位後用條碼槍連續掃描 (或貼上多筆序號)。</p>
+                        <p class="text-sm text-gray-500">可逐一填寫，或點擊任一欄位後用條碼槍連續掃描。</p>
                     </div>
-                    <button id="copy-result-btn" class="bg-green-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-green-700 focus:outline-none focus:ring-4 focus:ring-green-300 transition disabled:bg-gray-300 disabled:cursor-not-allowed" disabled>
-                        複製全部結果
-                    </button>
+                    
+                    <div class="flex flex-wrap items-center gap-2">
+                        <!-- 自動去除S 功能開關 -->
+                        <div class="flex items-center bg-blue-50 px-3 py-2 rounded-lg border border-blue-100 h-10">
+                            <input id="auto-remove-s" type="checkbox" class="w-4 h-4 text-blue-600 bg-gray-100 border-gray-300 rounded focus:ring-blue-500 focus:ring-2 cursor-pointer">
+                            <label for="auto-remove-s" class="ml-2 text-sm font-medium text-gray-700 cursor-pointer select-none whitespace-nowrap">
+                                自動去S
+                            </label>
+                        </div>
+
+                        <!-- 手動一鍵去除按鈕 -->
+                        <button id="manual-remove-s-btn" class="bg-amber-500 text-white font-semibold py-2 px-4 rounded-lg hover:bg-amber-600 focus:outline-none focus:ring-4 focus:ring-amber-300 transition h-10 whitespace-nowrap disabled:bg-gray-300 disabled:cursor-not-allowed" disabled>
+                            一鍵去除 S
+                        </button>
+
+                        <button id="copy-result-btn" class="bg-green-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-green-700 focus:outline-none focus:ring-4 focus:ring-green-300 transition h-10 whitespace-nowrap disabled:bg-gray-300 disabled:cursor-not-allowed" disabled>
+                            複製全部
+                        </button>
+                    </div>
                 </div>
                 <div id="output-area" class="space-y-6">
                     <!-- Generated fields will appear here -->
@@ -82,13 +103,13 @@ DNA Essentials 3 Year License	2
         const clearBtn = document.getElementById('clear-btn');
         const outputArea = document.getElementById('output-area');
         const copyResultBtn = document.getElementById('copy-result-btn');
+        const manualRemoveSBtn = document.getElementById('manual-remove-s-btn'); // 新增按鈕
         const placeholder = document.getElementById('placeholder');
         const feedbackMessage = document.getElementById('feedback-message');
+        const autoRemoveSCheckbox = document.getElementById('auto-remove-s');
 
         /**
-         * 核心解析邏輯，從多種格式中提取 (項目, 數量) 的配對。
-         * @param {string} text - The raw input text.
-         * @returns {Array<Object>} An array of objects like { item: string, quantity: string }.
+         * 核心解析邏輯
          */
         function parseInput(text) {
             const txt = text.replace(/\r\n|\r/g, '\n').trim();
@@ -146,10 +167,50 @@ DNA Essentials 3 Year License	2
             });
             return pairs;
         }
+
+        /**
+         * 處理單一字串，去除 S
+         * @param {string} str 
+         * @param {boolean} force 是否強制執行（忽略 Checkbox 狀態）
+         */
+        function processSerialString(str, force = false) {
+            let val = str.trim();
+            // 如果是強制模式(按鈕觸發) 或 自動模式開啟
+            if (force || autoRemoveSCheckbox.checked) {
+                if (/^s/i.test(val)) {
+                    val = val.substring(1);
+                }
+            }
+            return val;
+        }
+
+        /**
+         * 新增功能：手動一鍵去除所有欄位的 S
+         */
+        function handleManualRemoveS() {
+            const allInputs = document.querySelectorAll('.serial-input');
+            let count = 0;
+            
+            allInputs.forEach(input => {
+                const originalVal = input.value.trim();
+                // 強制執行 processSerialString (force=true)
+                const newVal = processSerialString(originalVal, true);
+                
+                if (originalVal !== newVal) {
+                    input.value = newVal;
+                    count++;
+                }
+            });
+
+            if (count > 0) {
+                showFeedback(`成功！已移除 ${count} 個欄位的 S 前綴。`);
+            } else {
+                showFeedback('未發現需要移除 S 前綴的資料。', true);
+            }
+        }
         
         /**
          * 處理條碼槍掃描或多行貼上事件
-         * @param {ClipboardEvent} event
          */
         function handlePasteSerials(event) {
             event.preventDefault();
@@ -167,7 +228,8 @@ DNA Essentials 3 Year License	2
             serials.forEach((serial, i) => {
                 const targetIndex = currentIndex + i;
                 if (targetIndex < allInputs.length) {
-                    allInputs[targetIndex].value = serial.trim();
+                    // 自動模式下會去除
+                    allInputs[targetIndex].value = processSerialString(serial);
                 }
             });
 
@@ -180,34 +242,37 @@ DNA Essentials 3 Year License	2
         }
 
         /**
-         * 處理序號輸入框中的鍵盤事件，用於條碼槍換行。
-         * @param {KeyboardEvent} event
+         * 處理序號輸入框的 Blur (失焦) 事件
+         */
+        function handleInputBlur(event) {
+            const input = event.target;
+            if (input.value) {
+                input.value = processSerialString(input.value);
+            }
+        }
+
+        /**
+         * 處理序號輸入框中的鍵盤事件
          */
         function handleInputKeyDown(event) {
             if (event.key === 'Enter' || event.keyCode === 13) {
-                event.preventDefault(); // 防止送出表單或產生不必要的換行
+                event.preventDefault(); 
+
+                event.target.value = processSerialString(event.target.value);
 
                 const allInputs = Array.from(document.querySelectorAll('.serial-input'));
                 const currentIndex = allInputs.indexOf(event.target);
 
                 if (currentIndex > -1 && currentIndex < allInputs.length - 1) {
-                    // 如果不是最後一個輸入框，則跳到下一個
                     allInputs[currentIndex + 1].focus();
                 } else if (currentIndex === allInputs.length - 1) {
-                    // 如果是最後一個，則跳到 "複製全部結果" 按鈕
                     copyResultBtn.focus();
                 }
             }
         }
         
-        /**
-         * Fallback function to copy text to clipboard, compatible with restricted environments.
-         * @param {string} text The text to copy.
-         * @returns {boolean} True if the copy command was successful, false otherwise.
-         */
         function copyTextToClipboard(text) {
             const textArea = document.createElement("textarea");
-            // Make the textarea out of sight
             textArea.style.position = 'fixed';
             textArea.style.top = '-9999px';
             textArea.style.left = '-9999px';
@@ -225,10 +290,6 @@ DNA Essentials 3 Year License	2
             return successful;
         }
 
-        /**
-         * 複製單一品項的所有序號
-         * @param {MouseEvent} event
-         */
         function handleCopySerials(event) {
             const button = event.target;
             const itemGroup = button.closest('.item-group');
@@ -236,7 +297,7 @@ DNA Essentials 3 Year License	2
 
             const serialInputs = itemGroup.querySelectorAll('.serial-input');
             const serials = Array.from(serialInputs)
-                .map(input => input.value.trim())
+                .map(input => input.value.trim()) 
                 .filter(s => s !== '');
 
             if (serials.length === 0) {
@@ -257,11 +318,12 @@ DNA Essentials 3 Year License	2
             const rawText = inputText.value;
             const pairs = parseInput(rawText);
 
-            outputArea.innerHTML = ''; // 清空現有內容
+            outputArea.innerHTML = ''; 
 
             if (pairs.length === 0) {
                 outputArea.appendChild(placeholder);
                 copyResultBtn.disabled = true;
+                manualRemoveSBtn.disabled = true; // 禁用按鈕
                 return;
             }
 
@@ -291,7 +353,6 @@ DNA Essentials 3 Year License	2
                 itemGroup.appendChild(headerContainer);
 
                 const inputsContainer = document.createElement('div');
-                // *** 修改：移除 sm:grid-cols-2，改為單欄式 ***
                 inputsContainer.className = 'grid grid-cols-1 gap-y-2';
                 
                 if (quantity > 0) {
@@ -307,8 +368,10 @@ DNA Essentials 3 Year License	2
                         input.type = 'text';
                         input.className = 'serial-input w-full p-2 border border-gray-300 rounded-md focus:ring-1 focus:ring-blue-500 focus:border-blue-500';
                         input.placeholder = '請輸入...';
-                        input.addEventListener('paste', handlePasteSerials); // 處理貼上多筆
-                        input.addEventListener('keydown', handleInputKeyDown); // 處理條碼槍換行
+                        
+                        input.addEventListener('paste', handlePasteSerials); 
+                        input.addEventListener('keydown', handleInputKeyDown); 
+                        input.addEventListener('blur', handleInputBlur); 
                         
                         inputWrapper.appendChild(label);
                         inputWrapper.appendChild(input);
@@ -326,6 +389,7 @@ DNA Essentials 3 Year License	2
             });
             
             copyResultBtn.disabled = false;
+            manualRemoveSBtn.disabled = false; // 啟用按鈕
         }
 
         function handleCopy() {
@@ -380,12 +444,14 @@ Catalyst C1300 4SFP	1
             outputArea.innerHTML = '';
             outputArea.appendChild(placeholder);
             copyResultBtn.disabled = true;
+            manualRemoveSBtn.disabled = true;
         }
 
         convertBtn.addEventListener('click', handleConvert);
         pasteSampleBtn.addEventListener('click', handlePasteSample);
         clearBtn.addEventListener('click', handleClear);
         copyResultBtn.addEventListener('click', handleCopy);
+        manualRemoveSBtn.addEventListener('click', handleManualRemoveS); // 綁定事件
 
     </script>
 </body>
