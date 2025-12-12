@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>品項序號登錄工具 (含儲存匯出功能)</title>
+    <title>品項序號登錄工具 (含匯入/匯出/儲存)</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -12,10 +12,26 @@
         body {
             font-family: 'Inter', 'Noto Sans TC', sans-serif;
         }
-        .feedback-message {
-            transition: opacity 0.5s ease-in-out;
+        /* 改良後的 Toast 通知樣式，固定在螢幕上方 */
+        .feedback-toast {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%) translateY(-100px);
+            z-index: 50;
+            padding: 12px 24px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+            font-weight: 600;
+            opacity: 0;
+            transition: all 0.3s cubic-bezier(0.68, -0.55, 0.27, 1.55);
+            pointer-events: none;
         }
-        /* Checkbox custom style for better visibility */
+        .feedback-toast.show {
+            transform: translateX(-50%) translateY(0);
+            opacity: 1;
+        }
+        /* Checkbox custom style */
         .toggle-checkbox:checked {
             background-color: #2563eb;
             border-color: #2563eb;
@@ -23,6 +39,14 @@
     </style>
 </head>
 <body class="bg-gray-50 text-gray-800">
+
+    <!-- 隱藏的檔案輸入框，用於匯入 CSV -->
+    <input type="file" id="import-csv-input" accept=".csv" class="hidden">
+
+    <!-- 懸浮提示訊息容器 -->
+    <div id="feedback-toast" class="feedback-toast bg-gray-800 text-white">
+        訊息內容
+    </div>
 
     <div class="container mx-auto max-w-4xl p-4 sm:p-6 lg:p-8">
         <header class="text-center mb-8">
@@ -33,14 +57,14 @@
         <main class="bg-white p-6 rounded-xl shadow-lg">
             <!-- Step 1: Input Area -->
             <div class="mb-6">
-                <div class="flex justify-between items-end mb-2">
+                <div class="flex flex-wrap justify-between items-end mb-2 gap-2">
                     <label for="input-text" class="block text-lg font-semibold text-gray-700">1. 貼上您的直式資料</label>
-                    <div class="space-x-2">
-                        <button id="save-draft-btn" class="text-sm bg-indigo-100 text-indigo-700 px-3 py-1 rounded hover:bg-indigo-200 transition">
-                            💾 儲存草稿
+                    <div class="flex space-x-2">
+                        <button id="save-draft-btn" class="text-sm bg-indigo-100 text-indigo-700 px-3 py-1.5 rounded hover:bg-indigo-200 transition flex items-center">
+                            <span class="mr-1">💾</span> 儲存草稿
                         </button>
-                        <button id="load-draft-btn" class="text-sm bg-indigo-100 text-indigo-700 px-3 py-1 rounded hover:bg-indigo-200 transition">
-                            📂 載入草稿
+                        <button id="load-draft-btn" class="text-sm bg-indigo-100 text-indigo-700 px-3 py-1.5 rounded hover:bg-indigo-200 transition flex items-center">
+                            <span class="mr-1">📂</span> 載入草稿
                         </button>
                     </div>
                 </div>
@@ -83,9 +107,14 @@ DNA Essentials 3 Year License	2
 
                         <!-- 手動一鍵去除按鈕 -->
                         <button id="manual-remove-s-btn" class="bg-amber-500 text-white font-semibold py-2 px-4 rounded-lg hover:bg-amber-600 focus:outline-none focus:ring-4 focus:ring-amber-300 transition h-10 whitespace-nowrap disabled:bg-gray-300 disabled:cursor-not-allowed" disabled>
-                            一鍵去除 S
+                            一鍵去S
                         </button>
                         
+                        <!-- 匯入按鈕 -->
+                        <button id="import-csv-btn" class="bg-indigo-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-indigo-700 focus:outline-none focus:ring-4 focus:ring-indigo-300 transition h-10 whitespace-nowrap">
+                            匯入 CSV
+                        </button>
+
                         <!-- 匯出按鈕 -->
                         <button id="export-csv-btn" class="bg-purple-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-purple-700 focus:outline-none focus:ring-4 focus:ring-purple-300 transition h-10 whitespace-nowrap disabled:bg-gray-300 disabled:cursor-not-allowed" disabled>
                             匯出 CSV
@@ -102,7 +131,6 @@ DNA Essentials 3 Year License	2
                         <p class="text-gray-500">此處將會顯示序號填寫欄位</p>
                     </div>
                 </div>
-                <div id="feedback-message" class="feedback-message text-center mt-4 font-semibold text-green-600 opacity-0"></div>
             </div>
         </main>
 
@@ -119,16 +147,17 @@ DNA Essentials 3 Year License	2
         const outputArea = document.getElementById('output-area');
         const copyResultBtn = document.getElementById('copy-result-btn');
         const manualRemoveSBtn = document.getElementById('manual-remove-s-btn');
-        const exportCsvBtn = document.getElementById('export-csv-btn'); // 新增匯出按鈕
-        const saveDraftBtn = document.getElementById('save-draft-btn'); // 新增儲存按鈕
-        const loadDraftBtn = document.getElementById('load-draft-btn'); // 新增載入按鈕
+        const exportCsvBtn = document.getElementById('export-csv-btn');
+        const importCsvBtn = document.getElementById('import-csv-btn');
+        const importCsvInput = document.getElementById('import-csv-input');
+        const saveDraftBtn = document.getElementById('save-draft-btn');
+        const loadDraftBtn = document.getElementById('load-draft-btn');
         const placeholder = document.getElementById('placeholder');
-        const feedbackMessage = document.getElementById('feedback-message');
+        const feedbackToast = document.getElementById('feedback-toast');
         const autoRemoveSCheckbox = document.getElementById('auto-remove-s');
 
-        /**
-         * 核心解析邏輯
-         */
+        // ------ 核心邏輯 ------
+
         function parseInput(text) {
             const txt = text.replace(/\r\n|\r/g, '\n').trim();
             if (!txt) return [];
@@ -196,6 +225,8 @@ DNA Essentials 3 Year License	2
             return val;
         }
 
+        // ------ 事件處理 ------
+
         function handleManualRemoveS() {
             const allInputs = document.querySelectorAll('.serial-input');
             let count = 0;
@@ -211,9 +242,9 @@ DNA Essentials 3 Year License	2
             });
 
             if (count > 0) {
-                showFeedback(`成功！已移除 ${count} 個欄位的 S 前綴。`);
+                showToast(`成功！已移除 ${count} 個欄位的 S 前綴。`, 'success');
             } else {
-                showFeedback('未發現需要移除 S 前綴的資料。', true);
+                showToast('未發現需要移除 S 前綴的資料。', 'error');
             }
         }
         
@@ -297,18 +328,20 @@ DNA Essentials 3 Year License	2
                 .filter(s => s !== '');
 
             if (serials.length === 0) {
-                showFeedback('此品項沒有可複製的序號。', true);
+                showToast('此品項沒有可複製的序號。', 'error');
                 return;
             }
 
             const outputText = serials.join('\n');
             
             if (copyTextToClipboard(outputText)) {
-                showFeedback('已複製此品項的序號！');
+                showToast('已複製此品項的序號！', 'success');
             } else {
-                showFeedback('複製失敗，您的瀏覽器可能不支援此操作。', true);
+                showToast('複製失敗，您的瀏覽器可能不支援此操作。', 'error');
             }
         }
+
+        // ------ 轉換與生成介面 ------
 
         function handleConvert() {
             const rawText = inputText.value;
@@ -390,6 +423,8 @@ DNA Essentials 3 Year License	2
             exportCsvBtn.disabled = false;
         }
 
+        // ------ 複製全部結果 ------
+
         function handleCopy() {
             const itemGroups = document.querySelectorAll('.item-group');
             let outputText = '';
@@ -404,22 +439,20 @@ DNA Essentials 3 Year License	2
 
             const outputTextToCopy = outputText.trim();
             if (copyTextToClipboard(outputTextToCopy)) {
-                showFeedback('已成功複製全部結果！');
+                showToast('已成功複製全部結果！', 'success');
             } else {
-                showFeedback('複製失敗，您的瀏覽器可能不支援此操作。', true);
+                showToast('複製失敗，您的瀏覽器可能不支援此操作。', 'error');
             }
         }
 
-        /**
-         * 儲存草稿到 Local Storage
-         */
+        // ------ 儲存與載入 (Local Storage) ------
+
         function handleSaveDraft() {
             const rawText = inputText.value;
-            // 抓取所有目前的序號輸入值，存成陣列
             const serialInputs = Array.from(document.querySelectorAll('.serial-input')).map(input => input.value);
             
             if (!rawText && serialInputs.length === 0) {
-                showFeedback('沒有內容可供儲存。', true);
+                showToast('沒有內容可供儲存。', 'error');
                 return;
             }
 
@@ -431,33 +464,26 @@ DNA Essentials 3 Year License	2
 
             try {
                 localStorage.setItem('serialTool_draft', JSON.stringify(data));
-                showFeedback('草稿已儲存！');
+                showToast('✅ 草稿已儲存！', 'success');
             } catch (e) {
                 console.error(e);
-                showFeedback('儲存失敗 (可能是空間不足)。', true);
+                showToast('❌ 儲存失敗 (可能是空間不足)。', 'error');
             }
         }
 
-        /**
-         * 從 Local Storage 載入草稿
-         */
         function handleLoadDraft() {
             const dataStr = localStorage.getItem('serialTool_draft');
             if (!dataStr) {
-                showFeedback('找不到儲存的草稿。', true);
+                showToast('❌ 找不到儲存的草稿。', 'error');
                 return;
             }
 
             try {
                 const data = JSON.parse(dataStr);
                 
-                // 1. 恢復原始文字
                 inputText.value = data.rawText || '';
-                
-                // 2. 重新產生欄位
-                handleConvert();
+                handleConvert(); // 重新產生欄位
 
-                // 3. 填入序號
                 if (data.serials && Array.isArray(data.serials)) {
                     const inputs = document.querySelectorAll('.serial-input');
                     data.serials.forEach((val, index) => {
@@ -467,49 +493,46 @@ DNA Essentials 3 Year License	2
                     });
                 }
 
-                showFeedback('草稿已成功載入！');
+                showToast('✅ 草稿已成功載入！', 'success');
             } catch (e) {
                 console.error(e);
-                showFeedback('載入草稿失敗 (資料損毀)。', true);
+                showToast('❌ 載入草稿失敗 (資料損毀)。', 'error');
             }
         }
 
-        /**
-         * 匯出 CSV
-         */
+        // ------ 匯入與匯出 CSV ------
+
         function handleExportCSV() {
             const itemGroups = document.querySelectorAll('.item-group');
             if (itemGroups.length === 0) {
-                showFeedback('沒有資料可匯出。', true);
+                showToast('沒有資料可匯出。', 'error');
                 return;
             }
 
-            // CSV Header
             let csvContent = "品項名稱,序號\n";
 
             itemGroups.forEach(group => {
                 const itemName = group.dataset.itemName;
-                // 處理品項名稱中可能包含的逗號，若有則用引號包起來
-                const safeItemName = itemName.includes(',') ? `"${itemName}"` : itemName;
+                // 簡單的 CSV 跳脫：如果內容有逗號或雙引號，用雙引號包起來，並將內部的雙引號變兩個
+                let safeItemName = itemName.replace(/"/g, '""');
+                if (safeItemName.includes(',') || safeItemName.includes('"') || safeItemName.includes('\n')) {
+                    safeItemName = `"${safeItemName}"`;
+                }
                 
                 const serialInputs = group.querySelectorAll('.serial-input');
                 serialInputs.forEach(input => {
                     const sn = input.value.trim();
-                    if (sn) {
-                         // CSV 格式：品項,序號
-                        csvContent += `${safeItemName},${sn}\n`;
-                    } else {
-                        // 若序號為空，也輸出一行，方便使用者知道有這個項目但沒填
-                        csvContent += `${safeItemName},\n`;
+                    let safeSn = sn.replace(/"/g, '""');
+                    if (safeSn.includes(',') || safeSn.includes('"') || safeSn.includes('\n')) {
+                        safeSn = `"${safeSn}"`;
                     }
+                    csvContent += `${safeItemName},${safeSn}\n`;
                 });
             });
 
-            // 建立 Blob 物件 (加入 BOM \uFEFF 讓 Excel 能正確識別 UTF-8 中文)
             const blob = new Blob(["\uFEFF" + csvContent], { type: 'text/csv;charset=utf-8;' });
             const url = URL.createObjectURL(blob);
             
-            // 建立下載連結並自動點擊
             const link = document.createElement("a");
             link.href = url;
             const dateStr = new Date().toISOString().slice(0, 10);
@@ -517,36 +540,162 @@ DNA Essentials 3 Year License	2
             document.body.appendChild(link);
             link.click();
             
-            // 清理
             document.body.removeChild(link);
             URL.revokeObjectURL(url);
-            showFeedback('已開始下載 CSV！');
-        }
-        
-        function showFeedback(message, isError = false) {
-            feedbackMessage.textContent = message;
-            feedbackMessage.className = `feedback-message text-center mt-4 font-semibold opacity-100 ${isError ? 'text-red-600' : 'text-green-600'}`;
-            setTimeout(() => {
-                feedbackMessage.style.opacity = '0';
-            }, 2000);
+            showToast('已開始下載 CSV！', 'success');
         }
 
+        // 觸發隱藏的 file input
+        importCsvBtn.addEventListener('click', () => {
+            importCsvInput.click();
+        });
+
+        // 處理檔案選擇
+        importCsvInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                const csvText = event.target.result;
+                try {
+                    processImportCSV(csvText);
+                    showToast('✅ CSV 匯入成功！', 'success');
+                } catch (err) {
+                    console.error(err);
+                    showToast('❌ 匯入失敗：格式不正確', 'error');
+                }
+                // 清空 input 讓下次選同個檔案也能觸發 change
+                importCsvInput.value = '';
+            };
+            reader.readAsText(file);
+        });
+
+        function processImportCSV(csvText) {
+            // 簡單 CSV 解析器
+            const lines = csvText.split(/\r\n|\n/).filter(line => line.trim() !== '');
+            if (lines.length < 2) return; // 只有標頭或空
+
+            // 移除 BOM
+            if (lines[0].charCodeAt(0) === 0xFEFF) {
+                lines[0] = lines[0].slice(1);
+            }
+
+            // 檢查標頭 (非強制，但建議)
+            // lines[0] 應該是 "品項名稱,序號"
+
+            const itemMap = new Map(); // Key: ItemName, Value: Array of Serials
+
+            for (let i = 1; i < lines.length; i++) {
+                const line = lines[i];
+                // 簡易解析 CSV 行 (處理引號包覆)
+                // 這裡假設格式相對簡單：品項名稱,序號
+                // 使用正則表達式來處理逗號分隔但忽略引號內的逗號
+                const matches = line.match(/(".*?"|[^",\s]+)(?=\s*,|\s*$)/g);
+                // 備用簡單 split，如果沒有複雜引號
+                let parts = [];
+                
+                // 簡易 CSV split 實作
+                let current = '';
+                let inQuote = false;
+                for (let char of line) {
+                    if (char === '"') {
+                        inQuote = !inQuote;
+                    } else if (char === ',' && !inQuote) {
+                        parts.push(current);
+                        current = '';
+                    } else {
+                        current += char;
+                    }
+                }
+                parts.push(current);
+
+                if (parts.length >= 1) {
+                    let name = parts[0].trim();
+                    let sn = parts.length > 1 ? parts[1].trim() : '';
+
+                    // 去除前後引號與處理雙引號轉義
+                    if (name.startsWith('"') && name.endsWith('"')) {
+                        name = name.slice(1, -1).replace(/""/g, '"');
+                    }
+                    if (sn.startsWith('"') && sn.endsWith('"')) {
+                        sn = sn.slice(1, -1).replace(/""/g, '"');
+                    }
+
+                    if (!itemMap.has(name)) {
+                        itemMap.set(name, []);
+                    }
+                    if (sn) {
+                        itemMap.get(name).push(sn);
+                    } else {
+                        // 即使沒有序號，也記錄這個品項出現了一次 (代表數量 1)
+                        itemMap.get(name).push(''); 
+                    }
+                }
+            }
+
+            // 重建 Step 1 的 Input Text
+            let newInputText = '';
+            itemMap.forEach((serials, name) => {
+                const count = serials.length;
+                newInputText += `${name}\t${count}\n`;
+            });
+
+            inputText.value = newInputText;
+
+            // 執行轉換
+            handleConvert();
+
+            // 填回序號
+            const itemGroups = document.querySelectorAll('.item-group');
+            itemGroups.forEach(group => {
+                const name = group.dataset.itemName;
+                if (itemMap.has(name)) {
+                    const serials = itemMap.get(name);
+                    const inputs = group.querySelectorAll('.serial-input');
+                    // 填入
+                    inputs.forEach((input, idx) => {
+                        if (idx < serials.length) {
+                            input.value = serials[idx];
+                        }
+                    });
+                }
+            });
+        }
+
+        // ------ 通用提示顯示 ------
+
+        let toastTimeout;
+        function showToast(message, type = 'success') {
+            feedbackToast.textContent = message;
+            
+            // 設定顏色
+            if (type === 'error') {
+                feedbackToast.className = 'feedback-toast bg-red-600 text-white';
+            } else {
+                feedbackToast.className = 'feedback-toast bg-gray-800 text-white';
+            }
+
+            // 顯示
+            feedbackToast.classList.add('show');
+
+            // 清除之前的計時器
+            if (toastTimeout) clearTimeout(toastTimeout);
+
+            // 3秒後隱藏
+            toastTimeout = setTimeout(() => {
+                feedbackToast.classList.remove('show');
+            }, 3000);
+        }
+
+        // ------ 樣本清除 ------
+        
         function handlePasteSample() {
             inputText.value = `內容	數量
 C9300X 24port 25G Fiber, Adv	2
 DNA Essentials 3 Year License	2
 C9300X Catalyst 9300X 24x2	2
 715W AC Platinum Config 1 Se	4
-1M Type 3 Stacking Cable	2
-Catalyst Stack Power Cable 150 C	2
-Catalyst 9300 4 x 10G/100G Netwo	1
-Catalyst 9200 48-port 100G, only	1
-C9200 DNA-A 48-p	1
-1600W AC Config 4 Power Supply f	2
-Catalyst 1300 48-port GE, 4x1G S	1
-Catalyst C1300 4SFP	1
-25GBASE-SR SFP Module	4
-100GBASE-SR4-S QSFP Transceiver, MPO, 100m over	12
 `;
         }
         
@@ -561,6 +710,7 @@ Catalyst C1300 4SFP	1
             }
         }
 
+        // 綁定事件
         convertBtn.addEventListener('click', handleConvert);
         pasteSampleBtn.addEventListener('click', handlePasteSample);
         clearBtn.addEventListener('click', handleClear);
