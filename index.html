@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>品項序號登錄工具 (含一鍵去除S)</title>
+    <title>品項序號登錄工具 (含儲存匯出功能)</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -33,7 +33,17 @@
         <main class="bg-white p-6 rounded-xl shadow-lg">
             <!-- Step 1: Input Area -->
             <div class="mb-6">
-                <label for="input-text" class="block text-lg font-semibold mb-2 text-gray-700">1. 貼上您的直式資料</label>
+                <div class="flex justify-between items-end mb-2">
+                    <label for="input-text" class="block text-lg font-semibold text-gray-700">1. 貼上您的直式資料</label>
+                    <div class="space-x-2">
+                        <button id="save-draft-btn" class="text-sm bg-indigo-100 text-indigo-700 px-3 py-1 rounded hover:bg-indigo-200 transition">
+                            💾 儲存草稿
+                        </button>
+                        <button id="load-draft-btn" class="text-sm bg-indigo-100 text-indigo-700 px-3 py-1 rounded hover:bg-indigo-200 transition">
+                            📂 載入草稿
+                        </button>
+                    </div>
+                </div>
                 <p class="text-sm text-gray-500 mb-3">支援多種格式：含表頭、項目與數量交錯、或以 Tab/多個空格分隔。</p>
                 <textarea id="input-text" rows="12" class="w-full p-3 border border-gray-300 rounded-lg shadow-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition" placeholder="例如：
 C9300X 24port 25G Fiber	2
@@ -75,6 +85,11 @@ DNA Essentials 3 Year License	2
                         <button id="manual-remove-s-btn" class="bg-amber-500 text-white font-semibold py-2 px-4 rounded-lg hover:bg-amber-600 focus:outline-none focus:ring-4 focus:ring-amber-300 transition h-10 whitespace-nowrap disabled:bg-gray-300 disabled:cursor-not-allowed" disabled>
                             一鍵去除 S
                         </button>
+                        
+                        <!-- 匯出按鈕 -->
+                        <button id="export-csv-btn" class="bg-purple-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-purple-700 focus:outline-none focus:ring-4 focus:ring-purple-300 transition h-10 whitespace-nowrap disabled:bg-gray-300 disabled:cursor-not-allowed" disabled>
+                            匯出 CSV
+                        </button>
 
                         <button id="copy-result-btn" class="bg-green-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-green-700 focus:outline-none focus:ring-4 focus:ring-green-300 transition h-10 whitespace-nowrap disabled:bg-gray-300 disabled:cursor-not-allowed" disabled>
                             複製全部
@@ -103,7 +118,10 @@ DNA Essentials 3 Year License	2
         const clearBtn = document.getElementById('clear-btn');
         const outputArea = document.getElementById('output-area');
         const copyResultBtn = document.getElementById('copy-result-btn');
-        const manualRemoveSBtn = document.getElementById('manual-remove-s-btn'); // 新增按鈕
+        const manualRemoveSBtn = document.getElementById('manual-remove-s-btn');
+        const exportCsvBtn = document.getElementById('export-csv-btn'); // 新增匯出按鈕
+        const saveDraftBtn = document.getElementById('save-draft-btn'); // 新增儲存按鈕
+        const loadDraftBtn = document.getElementById('load-draft-btn'); // 新增載入按鈕
         const placeholder = document.getElementById('placeholder');
         const feedbackMessage = document.getElementById('feedback-message');
         const autoRemoveSCheckbox = document.getElementById('auto-remove-s');
@@ -168,14 +186,8 @@ DNA Essentials 3 Year License	2
             return pairs;
         }
 
-        /**
-         * 處理單一字串，去除 S
-         * @param {string} str 
-         * @param {boolean} force 是否強制執行（忽略 Checkbox 狀態）
-         */
         function processSerialString(str, force = false) {
             let val = str.trim();
-            // 如果是強制模式(按鈕觸發) 或 自動模式開啟
             if (force || autoRemoveSCheckbox.checked) {
                 if (/^s/i.test(val)) {
                     val = val.substring(1);
@@ -184,16 +196,12 @@ DNA Essentials 3 Year License	2
             return val;
         }
 
-        /**
-         * 新增功能：手動一鍵去除所有欄位的 S
-         */
         function handleManualRemoveS() {
             const allInputs = document.querySelectorAll('.serial-input');
             let count = 0;
             
             allInputs.forEach(input => {
                 const originalVal = input.value.trim();
-                // 強制執行 processSerialString (force=true)
                 const newVal = processSerialString(originalVal, true);
                 
                 if (originalVal !== newVal) {
@@ -209,9 +217,6 @@ DNA Essentials 3 Year License	2
             }
         }
         
-        /**
-         * 處理條碼槍掃描或多行貼上事件
-         */
         function handlePasteSerials(event) {
             event.preventDefault();
             const pastedText = (event.clipboardData || window.clipboardData).getData('text');
@@ -228,7 +233,6 @@ DNA Essentials 3 Year License	2
             serials.forEach((serial, i) => {
                 const targetIndex = currentIndex + i;
                 if (targetIndex < allInputs.length) {
-                    // 自動模式下會去除
                     allInputs[targetIndex].value = processSerialString(serial);
                 }
             });
@@ -241,9 +245,6 @@ DNA Essentials 3 Year License	2
             }
         }
 
-        /**
-         * 處理序號輸入框的 Blur (失焦) 事件
-         */
         function handleInputBlur(event) {
             const input = event.target;
             if (input.value) {
@@ -251,15 +252,10 @@ DNA Essentials 3 Year License	2
             }
         }
 
-        /**
-         * 處理序號輸入框中的鍵盤事件
-         */
         function handleInputKeyDown(event) {
             if (event.key === 'Enter' || event.keyCode === 13) {
                 event.preventDefault(); 
-
                 event.target.value = processSerialString(event.target.value);
-
                 const allInputs = Array.from(document.querySelectorAll('.serial-input'));
                 const currentIndex = allInputs.indexOf(event.target);
 
@@ -323,7 +319,8 @@ DNA Essentials 3 Year License	2
             if (pairs.length === 0) {
                 outputArea.appendChild(placeholder);
                 copyResultBtn.disabled = true;
-                manualRemoveSBtn.disabled = true; // 禁用按鈕
+                manualRemoveSBtn.disabled = true;
+                exportCsvBtn.disabled = true;
                 return;
             }
 
@@ -389,7 +386,8 @@ DNA Essentials 3 Year License	2
             });
             
             copyResultBtn.disabled = false;
-            manualRemoveSBtn.disabled = false; // 啟用按鈕
+            manualRemoveSBtn.disabled = false;
+            exportCsvBtn.disabled = false;
         }
 
         function handleCopy() {
@@ -410,6 +408,119 @@ DNA Essentials 3 Year License	2
             } else {
                 showFeedback('複製失敗，您的瀏覽器可能不支援此操作。', true);
             }
+        }
+
+        /**
+         * 儲存草稿到 Local Storage
+         */
+        function handleSaveDraft() {
+            const rawText = inputText.value;
+            // 抓取所有目前的序號輸入值，存成陣列
+            const serialInputs = Array.from(document.querySelectorAll('.serial-input')).map(input => input.value);
+            
+            if (!rawText && serialInputs.length === 0) {
+                showFeedback('沒有內容可供儲存。', true);
+                return;
+            }
+
+            const data = {
+                timestamp: new Date().getTime(),
+                rawText: rawText,
+                serials: serialInputs
+            };
+
+            try {
+                localStorage.setItem('serialTool_draft', JSON.stringify(data));
+                showFeedback('草稿已儲存！');
+            } catch (e) {
+                console.error(e);
+                showFeedback('儲存失敗 (可能是空間不足)。', true);
+            }
+        }
+
+        /**
+         * 從 Local Storage 載入草稿
+         */
+        function handleLoadDraft() {
+            const dataStr = localStorage.getItem('serialTool_draft');
+            if (!dataStr) {
+                showFeedback('找不到儲存的草稿。', true);
+                return;
+            }
+
+            try {
+                const data = JSON.parse(dataStr);
+                
+                // 1. 恢復原始文字
+                inputText.value = data.rawText || '';
+                
+                // 2. 重新產生欄位
+                handleConvert();
+
+                // 3. 填入序號
+                if (data.serials && Array.isArray(data.serials)) {
+                    const inputs = document.querySelectorAll('.serial-input');
+                    data.serials.forEach((val, index) => {
+                        if (inputs[index]) {
+                            inputs[index].value = val;
+                        }
+                    });
+                }
+
+                showFeedback('草稿已成功載入！');
+            } catch (e) {
+                console.error(e);
+                showFeedback('載入草稿失敗 (資料損毀)。', true);
+            }
+        }
+
+        /**
+         * 匯出 CSV
+         */
+        function handleExportCSV() {
+            const itemGroups = document.querySelectorAll('.item-group');
+            if (itemGroups.length === 0) {
+                showFeedback('沒有資料可匯出。', true);
+                return;
+            }
+
+            // CSV Header
+            let csvContent = "品項名稱,序號\n";
+
+            itemGroups.forEach(group => {
+                const itemName = group.dataset.itemName;
+                // 處理品項名稱中可能包含的逗號，若有則用引號包起來
+                const safeItemName = itemName.includes(',') ? `"${itemName}"` : itemName;
+                
+                const serialInputs = group.querySelectorAll('.serial-input');
+                serialInputs.forEach(input => {
+                    const sn = input.value.trim();
+                    if (sn) {
+                         // CSV 格式：品項,序號
+                        csvContent += `${safeItemName},${sn}\n`;
+                    } else {
+                        // 若序號為空，也輸出一行，方便使用者知道有這個項目但沒填
+                        csvContent += `${safeItemName},\n`;
+                    }
+                });
+            });
+
+            // 建立 Blob 物件 (加入 BOM \uFEFF 讓 Excel 能正確識別 UTF-8 中文)
+            const blob = new Blob(["\uFEFF" + csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            
+            // 建立下載連結並自動點擊
+            const link = document.createElement("a");
+            link.href = url;
+            const dateStr = new Date().toISOString().slice(0, 10);
+            link.download = `序號清單_${dateStr}.csv`;
+            document.body.appendChild(link);
+            link.click();
+            
+            // 清理
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+            showFeedback('已開始下載 CSV！');
         }
         
         function showFeedback(message, isError = false) {
@@ -440,18 +551,24 @@ Catalyst C1300 4SFP	1
         }
         
         function handleClear() {
-            inputText.value = '';
-            outputArea.innerHTML = '';
-            outputArea.appendChild(placeholder);
-            copyResultBtn.disabled = true;
-            manualRemoveSBtn.disabled = true;
+            if(confirm('確定要清除所有內容嗎？(建議先儲存草稿)')) {
+                inputText.value = '';
+                outputArea.innerHTML = '';
+                outputArea.appendChild(placeholder);
+                copyResultBtn.disabled = true;
+                manualRemoveSBtn.disabled = true;
+                exportCsvBtn.disabled = true;
+            }
         }
 
         convertBtn.addEventListener('click', handleConvert);
         pasteSampleBtn.addEventListener('click', handlePasteSample);
         clearBtn.addEventListener('click', handleClear);
         copyResultBtn.addEventListener('click', handleCopy);
-        manualRemoveSBtn.addEventListener('click', handleManualRemoveS); // 綁定事件
+        manualRemoveSBtn.addEventListener('click', handleManualRemoveS);
+        saveDraftBtn.addEventListener('click', handleSaveDraft);
+        loadDraftBtn.addEventListener('click', handleLoadDraft);
+        exportCsvBtn.addEventListener('click', handleExportCSV);
 
     </script>
 </body>
